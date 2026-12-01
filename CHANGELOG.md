@@ -2,7 +2,7 @@ I will record changes to this file just so i don't need to look at commit histor
 
 # Changelog
 2026-12-01:
-- Added `automation: !include automations.yaml` to the Home Assistant configuration ConfigMap so automations written via the UI or REST config API actually load; requires a pod restart after merge (subPath ConfigMap mounts do not hot-reload).
+- Enabled automations loading in Home Assistant config. Needs a pod restart after merge.
 
 2026-11-14:
 - Pre-approved safe scripting command patterns in Hermes Agent config to reduce approval prompts while excluding destructive git and parser bypass rules.

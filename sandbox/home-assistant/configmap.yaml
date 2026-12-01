@@ -8,8 +8,6 @@ data:
     # Enables default components
     default_config:
 
-    # Loads automations managed via the HA UI and the REST config API
-    # (written to automations.yaml on the ha-config volume)
     automation: !include automations.yaml
 
     http:
