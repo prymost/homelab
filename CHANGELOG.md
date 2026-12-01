@@ -2,6 +2,7 @@ I will record changes to this file just so i don't need to look at commit histor
 
 # Changelog
 2026-12-01:
+- Removed the obsolete HACS init container from Home Assistant; HA 2026.11 replaced HACS with the native Marketplace integration.
 - Enabled automations loading in Home Assistant config. Needs a pod restart after merge.
 
 2026-11-14:
