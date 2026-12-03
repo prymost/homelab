@@ -2,6 +2,7 @@ I will record changes to this file just so i don't need to look at commit histor
 
 # Changelog
 2026-12-01:
+- Added a kiosk network watchdog (systemd timer): restarts NetworkManager after 5 minutes offline and reboots after 15, so WiFi drops self-heal without manual resets.
 - Removed the obsolete HACS init container from Home Assistant; HA 2026.11 replaced HACS with the native Marketplace integration.
 - Enabled automations loading in Home Assistant config. Needs a pod restart after merge.
 
