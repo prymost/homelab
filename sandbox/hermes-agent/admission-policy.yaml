@@ -1,0 +1,52 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: hermes-agent-remediation-guardrails
+  labels:
+    app.kubernetes.io/name: hermes-agent
+    app.kubernetes.io/part-of: hermes-agent
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["pods"]
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["jobs"]
+  matchConditions:
+    - name: only-hermes-agent
+      expression: "request.userInfo.username == 'system:serviceaccount:hermes-agent:hermes-agent'"
+  validations:
+    - expression: "(request.resource.resource == 'pods' && request.namespace in ['home-assistant', 'minecraft', 'trivy', 'monitoring', 'nfs-provisioner']) || (request.resource.resource == 'jobs' && request.namespace == 'trivy')"
+      message: "Hermes Agent is not permitted to delete this resource in the requested namespace."
+      reason: Forbidden
+    - expression: "request.resource.resource != 'pods' || (has(oldObject.metadata.ownerReferences) && size(oldObject.metadata.ownerReferences) > 0)"
+      message: "Hermes Agent may only delete controller-managed pods (ownerReferences required)."
+      reason: Forbidden
+    - expression: "!has(oldObject.metadata.labels) || !('homelab/no-agent-remediate' in oldObject.metadata.labels) || oldObject.metadata.labels['homelab/no-agent-remediate'] != 'true'"
+      message: "Target workload is protected by label homelab/no-agent-remediate=true."
+      reason: Forbidden
+    - expression: "!has(request.options) || !has(request.options.gracePeriodSeconds) || request.options.gracePeriodSeconds >= 30"
+      message: "Force or shortened termination (gracePeriodSeconds < 30) is forbidden for Hermes Agent; omit gracePeriodSeconds or use >= 30s."
+      reason: Forbidden
+    - expression: "request.resource.resource != 'jobs' || (has(request.options) && has(request.options.propagationPolicy) && request.options.propagationPolicy in ['Background', 'Foreground'])"
+      message: "Deleting Jobs requires propagationPolicy Background or Foreground to prevent orphaned pods."
+      reason: Forbidden
+  auditAnnotations:
+    - key: "hermes-remediation"
+      valueExpression: "'hermes-agent DELETE ' + request.resource.resource + ' ' + request.namespace + '/' + request.name"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: hermes-agent-remediation-guardrails-binding
+  labels:
+    app.kubernetes.io/name: hermes-agent
+    app.kubernetes.io/part-of: hermes-agent
+spec:
+  policyName: hermes-agent-remediation-guardrails
+  validationActions: ["Deny"]

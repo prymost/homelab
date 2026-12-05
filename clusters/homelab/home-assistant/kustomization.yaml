@@ -10,3 +10,4 @@ resources:
   - ../../../sandbox/home-assistant/ingress.yaml
   - ../../../sandbox/home-assistant/network-policies/
   - ../../../sandbox/home-assistant/configmap.yaml
+  - hermes-remediator-rb.yaml

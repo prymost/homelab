@@ -22,6 +22,8 @@ This is a **living document**. Every rule below is short, specific, and exists t
   - *Why*: Directory mounts mask the entire destination directory, hiding image-baked binaries and metadata files.
 - **Lifecycle & Reboot Verification**: Any change modifying volume mounts or container lifecycle hooks must be verified across pod restarts (`kubectl rollout restart`), not just initial rollout.
   - *Why*: Inter-mount dependencies and file permission bugs often pass on fresh volumes but fail on the second boot.
+- **Explicit Namespaces Alongside ValidatingAdmissionPolicy**: In kustomizations that include cluster-scoped `ValidatingAdmissionPolicy` or `ValidatingAdmissionPolicyBinding` resources, omit the top-level `namespace:` transformer and declare `metadata.namespace` explicitly on namespaced manifests.
+  - *Why*: Kustomize's default `namespace` transformer does not recognize `admissionregistration.k8s.io/v1` admission policies as cluster-scoped and injects `metadata.namespace` onto them, which can break Flux Server-Side Apply inventory tracking.
 
 ---
 

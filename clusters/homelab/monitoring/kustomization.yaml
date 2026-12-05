@@ -8,6 +8,7 @@ resources:
   - helm-source.yaml
   - namespace.yaml
   - ../../../sandbox/monitoring/network-policies
+  - hermes-remediator-rb.yaml
 configMapGenerator:
   - name: robusta-values
     files:

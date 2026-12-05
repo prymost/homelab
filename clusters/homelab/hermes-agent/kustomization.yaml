@@ -1,5 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: hermes-agent
+# All namespaced manifests declare metadata.namespace: hermes-agent explicitly;
+# omit top-level namespace: so Kustomize does not inject it onto cluster-scoped ValidatingAdmissionPolicy resources.
 resources:
   - ../../../sandbox/hermes-agent/

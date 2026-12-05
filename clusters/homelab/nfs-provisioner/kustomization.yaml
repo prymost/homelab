@@ -8,6 +8,7 @@ resources:
   - helm-repository.yaml
   - helm-release.yaml
   - ../../../sandbox/nfs-provisioner/network-policies
+  - hermes-remediator-rb.yaml
 
 configMapGenerator:
   - name: nfs-provisioner-values-common

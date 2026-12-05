@@ -8,6 +8,7 @@ resources:
   - helm-source.yaml
   - namespace.yaml
   - ../../../sandbox/minecraft/network-policies
+  - hermes-remediator-rb.yaml
 configMapGenerator:
   - name: minecraft-values
     files:

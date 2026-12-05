@@ -21,3 +21,13 @@ misconfigurations:
     paths:
       - "sandbox/hermes-agent/configmap.yaml"
     statement: "Hermes Agent configmap contains Git credential helper script template, not hardcoded credentials"
+
+  - id: AVD-KSV-0048
+    paths:
+      - "sandbox/hermes-agent/rbac.yaml"
+    statement: "Remediator ClusterRoles grant delete-only on pods/jobs, bound solely via namespace RoleBindings with ValidatingAdmissionPolicy guardrails"
+
+  - id: KSV-0048
+    paths:
+      - "sandbox/hermes-agent/rbac.yaml"
+    statement: "Remediator ClusterRoles grant delete-only on pods/jobs, bound solely via namespace RoleBindings with ValidatingAdmissionPolicy guardrails"

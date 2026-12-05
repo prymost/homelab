@@ -1,6 +1,9 @@
 I will record changes to this file just so i don't need to look at commit history every time
 
 # Changelog
+2026-12-05:
+- Enabled Tier 1 Hermes Agent workload remediation via namespace-scoped `RoleBinding`s (`home-assistant`, `minecraft`, `monitoring`, `nfs-provisioner` for pod restarts; `trivy` for pods and scan jobs) guarded by a `ValidatingAdmissionPolicy` enforcing controller ownership, opt-out labels, and graceful deletion while keeping system and Flux namespaces strictly read-only.
+
 2026-12-01:
 - Removed the obsolete HACS init container from Home Assistant; HA 2026.11 replaced HACS with the native Marketplace integration.
 - Enabled automations loading in Home Assistant config. Needs a pod restart after merge.

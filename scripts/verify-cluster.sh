@@ -481,6 +481,160 @@ check_hermes_agent() {
       log_warn "No recent gateway startup logs found in last 30 lines (check pod status)"
     fi
   fi
+
+  # Verify Tier 1 remediation guardrails (ValidatingAdmissionPolicy + scoped RBAC)
+  local vap_check_out
+  vap_check_out="$(python3 -c '
+import json, subprocess, sys
+res = subprocess.run(
+    [
+        "kubectl", "get",
+        "validatingadmissionpolicy/hermes-agent-remediation-guardrails",
+        "validatingadmissionpolicybinding/hermes-agent-remediation-guardrails-binding",
+        "-o", "json",
+    ],
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+)
+if res.returncode != 0:
+    print(res.stderr.strip() or "kubectl get failed")
+    sys.exit(1)
+
+items = json.loads(res.stdout).get("items", [])
+by_kind = {item.get("kind"): item for item in items}
+vap = by_kind.get("ValidatingAdmissionPolicy")
+binding = by_kind.get("ValidatingAdmissionPolicyBinding")
+if not vap or not binding:
+    print("missing ValidatingAdmissionPolicy or ValidatingAdmissionPolicyBinding")
+    sys.exit(1)
+
+errors = []
+failure_policy = vap.get("spec", {}).get("failurePolicy")
+if failure_policy != "Fail":
+    errors.append(f"spec.failurePolicy={failure_policy!r} (expected Fail)")
+
+warnings = vap.get("status", {}).get("typeChecking", {}).get("expressionWarnings", [])
+if warnings:
+    errors.append(f"typeChecking.expressionWarnings non-empty: {warnings}")
+
+b_spec = binding.get("spec", {})
+b_policy = b_spec.get("policyName")
+b_actions = b_spec.get("validationActions", [])
+if b_policy != "hermes-agent-remediation-guardrails":
+    errors.append(f"binding.spec.policyName={b_policy!r}")
+if "Deny" not in b_actions:
+    errors.append(f"binding.spec.validationActions={b_actions!r} missing Deny")
+
+if errors:
+    print("; ".join(errors))
+    sys.exit(1)
+' 2>&1)"
+  if [[ $? -eq 0 ]]; then
+    log_pass "Hermes Agent ValidatingAdmissionPolicy and binding are active and enforcing (Fail/Deny, zero CEL warnings)"
+  else
+    log_fail "Hermes Agent ValidatingAdmissionPolicy check failed: ${vap_check_out}"
+  fi
+
+  local hermes_sa="system:serviceaccount:hermes-agent:hermes-agent"
+  local -a sa_impersonate=(
+    --as="$hermes_sa"
+    --as-group=system:serviceaccounts
+    --as-group=system:serviceaccounts:hermes-agent
+    --as-group=system:authenticated
+  )
+
+  local rbac_failures
+  rbac_failures="$(python3 -c '
+import subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+
+impersonate = sys.argv[1:]
+checks = [
+    # Allowed pod restarts
+    ("yes", "delete", "pods", "home-assistant", None),
+    ("yes", "delete", "pods", "minecraft", None),
+    ("yes", "delete", "pods", "trivy", None),
+    ("yes", "delete", "pods", "monitoring", None),
+    ("yes", "delete", "pods", "nfs-provisioner", None),
+    # Allowed Trivy job cleanup
+    ("yes", "delete", "jobs.batch", "trivy", None),
+    # Denied pod restarts in protected/system/self namespaces
+    ("no", "delete", "pods", "kube-system", None),
+    ("no", "delete", "pods", "flux-system", None),
+    ("no", "delete", "pods", "hermes-agent", None),
+    ("no", "delete", "pods", "default", None),
+    # Denied job deletion outside trivy
+    ("no", "delete", "jobs.batch", "home-assistant", None),
+    ("no", "delete", "jobs.batch", "minecraft", None),
+    ("no", "delete", "jobs.batch", "monitoring", None),
+    ("no", "delete", "jobs.batch", "nfs-provisioner", None),
+    ("no", "delete", "jobs.batch", "kube-system", None),
+    ("no", "delete", "jobs.batch", "flux-system", None),
+    ("no", "delete", "jobs.batch", "hermes-agent", None),
+    ("no", "delete", "jobs.batch", "default", None),
+    # Denied dangerous verbs & subresources
+    ("no", "deletecollection", "pods", "home-assistant", None),
+    ("no", "deletecollection", "jobs.batch", "trivy", None),
+    ("no", "patch", "deployments.apps", "home-assistant", None),
+    ("no", "get", "secrets", "home-assistant", None),
+    ("no", "create", "pods", "home-assistant", "exec"),
+    ("no", "get", "pods", "home-assistant", "exec"),
+]
+
+def run_can_i(item):
+    expected, verb, resource, ns, subresource = item
+    cmd = ["kubectl", "auth", "can-i", verb, resource, "-n", ns, *impersonate]
+    if subresource:
+        cmd.append(f"--subresource={subresource}")
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    ans = res.stdout.strip() or "empty"
+    if ans != expected:
+        desc = f"{verb} {resource}" + (f"/{subresource}" if subresource else "")
+        action = "allow" if expected == "yes" else "deny"
+        return f"expected {action} {desc!r} in {ns} (got {ans!r})"
+    return None
+
+with ThreadPoolExecutor(max_workers=8) as ex:
+    failures = [msg for msg in ex.map(run_can_i, checks) if msg]
+
+if failures:
+    print("; ".join(failures))
+' "${sa_impersonate[@]}" 2>&1)"
+
+  if [[ -z "$rbac_failures" ]]; then
+    log_pass "Hermes Agent least-privilege remediation RBAC boundaries verified"
+  else
+    log_fail "Hermes Agent RBAC boundary mismatch: ${rbac_failures}"
+  fi
+
+  # Live non-mutating admission enforcement probes (--dry-run=server)
+  local ha_pod
+  ha_pod="$(kubectl get pods -n home-assistant -l app=home-assistant -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")"
+  if [[ -z "$ha_pod" ]]; then
+    log_warn "Skipping live admission enforcement dry-run probes (no home-assistant pod found)"
+  else
+    local probe_err=""
+    if ! kubectl delete pod "$ha_pod" -n home-assistant --dry-run=server "${sa_impersonate[@]}" >/dev/null 2>&1; then
+      probe_err+="impersonated graceful delete dry-run was rejected; "
+    fi
+
+    local short_out short_rc=0
+    short_out="$(kubectl delete pod "$ha_pod" -n home-assistant --grace-period=1 --dry-run=server "${sa_impersonate[@]}" 2>&1)" || short_rc=$?
+    if [[ $short_rc -eq 0 ]]; then
+      probe_err+="impersonated grace-period=1 delete dry-run succeeded unexpectedly; "
+    elif [[ "$short_out" != *"hermes-agent-remediation-guardrails"* && "$short_out" != *"gracePeriodSeconds"* ]]; then
+      probe_err+="impersonated grace-period=1 failed without expected VAP denial (${short_out}); "
+    fi
+
+    if ! kubectl delete pod "$ha_pod" -n home-assistant --grace-period=1 --dry-run=server >/dev/null 2>&1; then
+      probe_err+="admin grace-period=1 delete dry-run was unexpectedly blocked (matchConditions check); "
+    fi
+
+    if [[ -z "$probe_err" ]]; then
+      log_pass "Hermes Agent ValidatingAdmissionPolicy live dry-run enforcement verified (allow graceful, deny grace<30s, admin bypass)"
+    else
+      log_fail "Hermes Agent ValidatingAdmissionPolicy dry-run probe failed: ${probe_err}"
+    fi
+  fi
 }
 
 # ------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ resources:
   - helm-source.yaml
   - namespace.yaml
   - ../../../sandbox/trivy/network-policies
+  - hermes-remediator-rb.yaml
 configMapGenerator:
   - name: trivy-values
     files:
