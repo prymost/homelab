@@ -41,6 +41,12 @@ fi
 mode=$(cat "${STUB_PING_MODE_FILE}")
 case "${mode}" in
     all_ok) exit 0 ;;
+    gw_only)
+        if [ "${target}" = "192.168.50.1" ]; then
+            exit 0
+        fi
+        exit 1
+        ;;
     fallback_only)
         if [ "${target}" = "1.1.1.1" ]; then
             exit 0
@@ -50,6 +56,16 @@ case "${mode}" in
     all_fail) exit 1 ;;
     *) exit 1 ;;
 esac
+EOF
+
+cat > "${STUB_BIN}/date" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+if [ -n "${STUB_DATE_EPOCH:-}" ]; then
+    echo "${STUB_DATE_EPOCH}"
+else
+    PATH="${PATH#*:}" exec date "$@"
+fi
 EOF
 
 cat > "${STUB_BIN}/logger" <<'EOF'
@@ -63,7 +79,7 @@ set -euo pipefail
 echo "$*" >> "${STUB_CALL_LOG}"
 EOF
 
-chmod +x "${STUB_BIN}/ip" "${STUB_BIN}/ping" "${STUB_BIN}/logger" "${STUB_BIN}/systemctl"
+chmod +x "${STUB_BIN}/ip" "${STUB_BIN}/ping" "${STUB_BIN}/date" "${STUB_BIN}/logger" "${STUB_BIN}/systemctl"
 
 export STUB_CALL_LOG="${CALL_LOG}"
 export STUB_PING_MODE_FILE="${PING_MODE_FILE}"
@@ -112,9 +128,9 @@ reset_env() {
     echo "1000.00 0.00" > "${WATCHDOG_UPTIME_FILE}"
 }
 
-# 1. Online via default gateway clears both STATE_FILE and REBOOT_COUNT_FILE.
+# 1. Online via default gateway (only GW reachable, 1.1.1.1 fails) clears both state files.
 reset_env
-echo "all_ok" > "${PING_MODE_FILE}"
+echo "gw_only" > "${PING_MODE_FILE}"
 echo "900" > "${WATCHDOG_STATE_FILE}"
 echo "2" > "${WATCHDOG_REBOOT_COUNT_FILE}"
 "${WATCHDOG_SCRIPT}"
@@ -135,6 +151,12 @@ assert_file_absent "${WATCHDOG_REBOOT_COUNT_FILE}" "case 2a: reboot counter clea
 echo "900" > "${WATCHDOG_STATE_FILE}"
 "${WATCHDOG_SCRIPT}"
 assert_file_absent "${WATCHDOG_STATE_FILE}" "case 2b: empty route uses 1.1.1.1 fallback"
+echo "default via 192.168.50.1 dev wlan0" > "${IP_ROUTE_FILE}"
+echo "900" > "${WATCHDOG_STATE_FILE}"
+echo "1" > "${WATCHDOG_REBOOT_COUNT_FILE}"
+"${WATCHDOG_SCRIPT}"
+assert_file_absent "${WATCHDOG_STATE_FILE}" "case 2c: unreachable GW falls back to 1.1.1.1"
+assert_file_absent "${WATCHDOG_REBOOT_COUNT_FILE}" "case 2c: reboot counter cleared on GW fallback"
 assert_eq "" "$(cat "${CALL_LOG}")" "case 2: no systemctl call when fallback reachable"
 
 # 3. First offline detection writes pre-ping NOW to STATE_FILE with no systemctl call.
@@ -253,4 +275,17 @@ assert_file_absent "${WATCHDOG_STATE_FILE}" "case 11: state cleared on recovery"
 assert_file_absent "${WATCHDOG_REBOOT_COUNT_FILE}" "case 11: reboot counter cleared on recovery"
 assert_eq "" "$(cat "${CALL_LOG}")" "case 11: no systemctl call on recovery"
 
-echo "PASS: all 11 kiosk-net-watchdog tests passed"
+# 12. Missing or non-numeric UPTIME_FILE falls back cleanly to date +%s.
+reset_env
+rm -f "${WATCHDOG_UPTIME_FILE}"
+STUB_DATE_EPOCH="1700000000" "${WATCHDOG_SCRIPT}"
+assert_file_value "${WATCHDOG_STATE_FILE}" "1700000000" "case 12a: missing UPTIME_FILE falls back to date +%s"
+assert_eq "" "$(cat "${CALL_LOG}")" "case 12a: no systemctl call on initial failure"
+
+reset_env
+echo "invalid" > "${WATCHDOG_UPTIME_FILE}"
+STUB_DATE_EPOCH="1700000000" "${WATCHDOG_SCRIPT}"
+assert_file_value "${WATCHDOG_STATE_FILE}" "1700000000" "case 12b: non-numeric UPTIME_FILE falls back to date +%s"
+assert_eq "" "$(cat "${CALL_LOG}")" "case 12b: no systemctl call on initial failure"
+
+echo "PASS: all 12 kiosk-net-watchdog tests passed"

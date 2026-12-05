@@ -27,7 +27,7 @@ write_atomic() {
 }
 
 # Capture monotonic clock BEFORE pinging so ping timeouts cannot skew AGE.
-NOW_RAW=$(awk '{print int($1)}' "${UPTIME_FILE}" 2>/dev/null || true)
+NOW_RAW=$(awk '{if ($1 ~ /^[0-9]+(\.[0-9]+)?$/) {sub(/\..*/, "", $1); print $1} exit}' "${UPTIME_FILE}" 2>/dev/null || true)
 if [[ "${NOW_RAW}" =~ ^[0-9]{1,12}$ ]]; then
     NOW=$(( 10#${NOW_RAW} ))
 else
