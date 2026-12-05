@@ -117,47 +117,17 @@
     - { key: "/org/gnome/mutter/dynamic-workspaces", value: "false" }
     - { key: "/org/gnome/desktop/wm/preferences/num-workspaces", value: "1" }
 
+- name: Ensure kiosk network watchdog state directory exists
+  file:
+    path: /var/lib/kiosk-net-watchdog
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
 - name: Install kiosk network watchdog script
   copy:
-    content: |
-      #!/bin/bash
-      # Kiosk network watchdog: self-heal lost connectivity without human action.
-      # Offline 5 min restarts NetworkManager, 15 min reboots. Runs from a
-      # systemd timer and acts locally, so it works even when the network is down.
-      set -euo pipefail
-
-      STATE=/run/kiosk-net-watchdog.age
-      GW=$(ip route show default 2>/dev/null | awk '{print $3; exit}' || echo '')
-
-      OFFLINE=1
-      if [ -n "${GW}" ] && ping -c1 -W3 "${GW}" >/dev/null 2>&1; then
-          OFFLINE=0
-      elif ping -c1 -W3 1.1.1.1 >/dev/null 2>&1; then
-          OFFLINE=0
-      fi
-
-      if [ "${OFFLINE}" -eq 0 ]; then
-          rm -f "${STATE}"
-          exit 0
-      fi
-
-      NOW=$(date +%s)
-      FIRST=$(cat "${STATE}" 2>/dev/null || echo 0)
-      if [ "${FIRST}" -eq 0 ]; then
-          echo "${NOW}" > "${STATE}"
-          logger -t kiosk-net-watchdog "connectivity lost, grace clock started"
-          exit 0
-      fi
-
-      AGE=$(( NOW - FIRST ))
-      if [ "${AGE}" -ge 900 ]; then
-          logger -t kiosk-net-watchdog "offline for ${AGE}s, rebooting as last resort"
-          rm -f "${STATE}"
-          systemctl reboot
-      elif [ "${AGE}" -ge 300 ]; then
-          logger -t kiosk-net-watchdog "offline for ${AGE}s, restarting NetworkManager"
-          systemctl restart NetworkManager
-      fi
+    src: kiosk-net-watchdog.sh
     dest: /usr/local/bin/kiosk-net-watchdog.sh
     owner: root
     group: root
@@ -171,6 +141,7 @@
 
       [Service]
       Type=oneshot
+      TimeoutStartSec=30s
       ExecStart=/usr/local/bin/kiosk-net-watchdog.sh
     dest: /etc/systemd/system/kiosk-net-watchdog.service
     owner: root
@@ -185,7 +156,7 @@
 
       [Timer]
       OnBootSec=2min
-      OnUnitActiveSec=5min
+      OnUnitInactiveSec=5min
 
       [Install]
       WantedBy=timers.target
@@ -193,6 +164,7 @@
     owner: root
     group: root
     mode: '0644'
+  notify: Restart kiosk-net-watchdog timer
 
 - name: Enable and start kiosk network watchdog timer
   systemd:
@@ -200,3 +172,9 @@
     daemon_reload: true
     enabled: true
     state: started
+  register: kiosk_watchdog_systemd_result
+  failed_when: >-
+    kiosk_watchdog_systemd_result is failed and not (
+      ansible_check_mode and
+      'Could not find the requested service' in (kiosk_watchdog_systemd_result.msg | default(''))
+    )

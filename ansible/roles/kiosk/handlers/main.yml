@@ -22,3 +22,15 @@
       ansible_check_mode and
       'Could not find the requested service' in (kiosk_restart_result.msg | default(''))
     )
+
+- name: Restart kiosk-net-watchdog timer
+  systemd:
+    name: kiosk-net-watchdog.timer
+    daemon_reload: true
+    state: restarted
+  register: kiosk_watchdog_restart_result
+  failed_when: >-
+    kiosk_watchdog_restart_result is failed and not (
+      ansible_check_mode and
+      'Could not find the requested service' in (kiosk_watchdog_restart_result.msg | default(''))
+    )
