@@ -116,3 +116,65 @@
     - { key: "/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-timeout", value: "0" }
     - { key: "/org/gnome/mutter/dynamic-workspaces", value: "false" }
     - { key: "/org/gnome/desktop/wm/preferences/num-workspaces", value: "1" }
+
+- name: Ensure kiosk network watchdog state directory exists
+  file:
+    path: /var/lib/kiosk-net-watchdog
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install kiosk network watchdog script
+  copy:
+    src: kiosk-net-watchdog.sh
+    dest: /usr/local/bin/kiosk-net-watchdog.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install kiosk network watchdog service unit
+  copy:
+    content: |
+      [Unit]
+      Description=Kiosk network watchdog check
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=30s
+      ExecStart=/usr/local/bin/kiosk-net-watchdog.sh
+    dest: /etc/systemd/system/kiosk-net-watchdog.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Install kiosk network watchdog timer unit
+  copy:
+    content: |
+      [Unit]
+      Description=Run kiosk network watchdog every 5 minutes
+
+      [Timer]
+      OnBootSec=2min
+      OnUnitInactiveSec=5min
+
+      [Install]
+      WantedBy=timers.target
+    dest: /etc/systemd/system/kiosk-net-watchdog.timer
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart kiosk-net-watchdog timer
+
+- name: Enable and start kiosk network watchdog timer
+  systemd:
+    name: kiosk-net-watchdog.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+  register: kiosk_watchdog_systemd_result
+  failed_when: >-
+    kiosk_watchdog_systemd_result is failed and not (
+      ansible_check_mode and
+      'Could not find the requested service' in (kiosk_watchdog_systemd_result.msg | default(''))
+    )
