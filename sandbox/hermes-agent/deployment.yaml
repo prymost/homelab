@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: init-volume-permissions
-          image: alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+          image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -69,7 +69,7 @@ spec:
               mountPath: /opt/data
       containers:
         - name: hermes-agent
-          image: nousresearch/hermes-agent:stable@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b
+          image: nousresearch/hermes-agent:stable@sha256:31757ca295c4f050a47c2712bf9f2dcb5bc5d0ce3478c9709aa730d81388638b
           command:
             - "/bin/sh"
             - "-c"
