@@ -4,6 +4,7 @@ resources:
   - hermes-agent
   - home-assistant
   - kube-system
+  - matter-server
   - minecraft
   - monitoring
   - nfs-provisioner

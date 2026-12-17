@@ -31,3 +31,13 @@ misconfigurations:
     paths:
       - "sandbox/hermes-agent/rbac.yaml"
     statement: "Remediator ClusterRoles grant delete-only on pods/jobs, bound solely via namespace RoleBindings with ValidatingAdmissionPolicy guardrails"
+
+  - id: AVD-KSV-0009
+    paths:
+      - "sandbox/matter-server/deployment.yaml"
+    statement: "Matter Server requires hostNetwork: true on homelab1 for mDNS (ff02::fb) and IPv6 link-local Matter device discovery"
+
+  - id: KSV-0009
+    paths:
+      - "sandbox/matter-server/deployment.yaml"
+    statement: "Matter Server requires hostNetwork: true on homelab1 for mDNS (ff02::fb) and IPv6 link-local Matter device discovery"

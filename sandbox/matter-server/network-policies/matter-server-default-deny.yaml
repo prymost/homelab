@@ -1,0 +1,17 @@
+# Namespace-wide NetworkPolicy/deny-by-default (in sandbox/home-assistant/) is already inherited.
+# Note: hostNetwork: true pods bypass CNI pod-level NetworkPolicy enforcement; this policy
+# documents intent and enforces default-deny on podSelector app: matter-server at the CNI layer.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: matter-server-default-deny
+  namespace: home-assistant
+spec:
+  podSelector:
+    matchLabels:
+      app: matter-server
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress: []

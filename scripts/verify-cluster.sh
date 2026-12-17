@@ -149,6 +149,9 @@ wait_for_flux_sync() {
       if ! kubectl rollout status deployment -n home-assistant home-assistant --timeout=120s; then
         log_fail "Home Assistant deployment rollout failed or timed out!"
       fi
+      if ! kubectl rollout status deployment -n home-assistant matter-server --timeout=120s; then
+        log_fail "Matter Server deployment rollout failed or timed out!"
+      fi
       if ! kubectl rollout status deployment -n hermes-agent hermes-agent --timeout=120s; then
         log_fail "Hermes Agent deployment rollout failed or timed out!"
       fi
@@ -638,10 +641,74 @@ if failures:
 }
 
 # ------------------------------------------------------------------------------
-# Test 9: Cluster-Wide Pod Health Scan
+# Test 9: Matter Server Workload, Storage & Egress
+# ------------------------------------------------------------------------------
+check_matter_server() {
+  log_header "9. Matter Server Workload, Storage & Home Assistant Egress"
+
+  local ms_ready ms_replicas ms_updated
+  ms_ready="$(kubectl get deployment -n home-assistant matter-server -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")"
+  ms_replicas="$(kubectl get deployment -n home-assistant matter-server -o jsonpath='{.status.replicas}' 2>/dev/null || echo "0")"
+  ms_updated="$(kubectl get deployment -n home-assistant matter-server -o jsonpath='{.status.updatedReplicas}' 2>/dev/null || echo "0")"
+  ms_ready="${ms_ready:-0}"
+  ms_replicas="${ms_replicas:-0}"
+  ms_updated="${ms_updated:-0}"
+
+  if [[ "$ms_ready" -eq 1 && "$ms_replicas" -eq 1 && "$ms_updated" -eq 1 ]]; then
+    log_pass "Matter Server deployment is 1/1 Running, Updated, and Ready"
+  else
+    log_fail "Matter Server deployment anomaly (ready: ${ms_ready}, total: ${ms_replicas}, updated: ${ms_updated})"
+  fi
+
+  local ms_pvc
+  ms_pvc="$(kubectl get pvc -n home-assistant matter-server-data -o jsonpath='{.status.phase}' 2>/dev/null || echo "Missing")"
+  ms_pvc="${ms_pvc:-Missing}"
+  if [[ "$ms_pvc" == "Bound" ]]; then
+    log_pass "Matter Server PVC 'matter-server-data' is Bound"
+  else
+    log_fail "Matter Server PVC 'matter-server-data' status is: ${ms_pvc}"
+  fi
+
+  local ms_host_ip
+  ms_host_ip="$(kubectl get pods -n home-assistant -l app=matter-server -o jsonpath='{.items[0].status.hostIP}' 2>/dev/null || echo "")"
+  if [[ -z "$ms_host_ip" ]]; then
+    log_fail "Matter Server pod hostIP could not be discovered"
+    return
+  fi
+
+  if python3 -c '
+import urllib.request, sys
+ip = sys.argv[1]
+req = urllib.request.Request(f"http://{ip}:5580/health", headers={"User-Agent": "HomelabVerification/1.0"})
+try:
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        sys.exit(0 if resp.status == 200 else 1)
+except Exception:
+    sys.exit(1)
+' "$ms_host_ip"; then
+    log_pass "Matter Server HTTP 200 OK on host endpoint port 5580 (/health)"
+  else
+    log_fail "Matter Server HTTP /health probe failed on host endpoint port 5580"
+  fi
+
+  local exec_err
+  if exec_err="$(kubectl exec -n home-assistant deploy/home-assistant -- python3 -c '
+import urllib.request, sys
+ip = sys.argv[1]
+with urllib.request.urlopen(f"http://{ip}:5580/health", timeout=5) as resp:
+    sys.exit(0 if resp.status == 200 else 1)
+' "$ms_host_ip" 2>&1)"; then
+    log_pass "Home Assistant pod egress to Matter Server /health returned HTTP 200"
+  else
+    log_fail "Home Assistant pod egress to Matter Server /health failed: ${exec_err}"
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Test 10: Cluster-Wide Pod Health Scan
 # ------------------------------------------------------------------------------
 check_pod_anomalies() {
-  log_header "9. Cluster-Wide Pod Health & Anomaly Scan"
+  log_header "10. Cluster-Wide Pod Health & Anomaly Scan"
 
   local unhealthy_pods
   unhealthy_pods="$(python3 -c '
@@ -705,6 +772,7 @@ main() {
   check_storage_nfs
   check_monitoring_robusta
   check_hermes_agent
+  check_matter_server
   check_pod_anomalies
 
   log_header "VERIFICATION SUMMARY"

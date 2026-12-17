@@ -37,4 +37,11 @@ spec:
           port: 443
         - protocol: TCP
           port: 80
+    # Allow WebSocket/HTTP egress to Matter Server on homelab1 (hostNetwork)
+    - to:
+        - ipBlock:
+            cidr: 192.168.50.119/32
+      ports:
+        - protocol: TCP
+          port: 5580
 
