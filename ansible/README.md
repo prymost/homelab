@@ -8,6 +8,7 @@ The setup is divided into several modular roles:
 
 - **`common`**: Applied to all machines. Handles SSH hardening, automated security updates, and basic utilities.
 - **`k3s_prep`**: OS-level preparation for Kubernetes nodes. Handles kernel modules (`iptables`, `ipset`) and laptop-specific settings (preventing sleep on lid close).
+- **`otbr_prep`**: Scoped strictly to `k3s_master` (`homelab1`). Configures the `tun` module, interface-scoped IPv6 RA/RIO sysctls (`udev` + `dhcpcd` `noipv6rs`), disables secondary Wi-Fi (`wlp7s0`) to avoid dual-homed IPv6 routing, and supports declarative rollback via `otbr_enabled: false`.
 - **`k3s`**: Bootstraps the K3s cluster.
   - Installs the Master node and retrieves the `node-token`.
   - Joins Agent nodes to the cluster using the token.

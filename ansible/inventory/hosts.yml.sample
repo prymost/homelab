@@ -19,6 +19,9 @@ all:
               ansible_host: your_host_ip
               ansible_user: your_user
               ansible_port: port
+              otbr_backbone_iface: eth0     # Primary wired NIC for OTBR BACKBONE_IF
+              otbr_disable_wifi_iface: ""   # Optional secondary Wi-Fi NIC to disable on OTBR host
+              otbr_disable_wifi_driver: ""  # Optional Wi-Fi kernel driver to blacklist on reboot
         k3s_agents:
           hosts:
             k3s-node-2:

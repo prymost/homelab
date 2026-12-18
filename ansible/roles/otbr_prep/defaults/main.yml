@@ -1,0 +1,9 @@
+---
+# Toggle to enable or declaratively roll back OTBR host prep on k3s_master.
+otbr_enabled: true
+# Primary wired Ethernet interface on the OTBR host (set in inventory/hosts.yml).
+otbr_backbone_iface: ""
+# Secondary Wi-Fi interface to disable so the OTBR host is not a dual-homed IPv6 router.
+otbr_disable_wifi_iface: ""
+# Kernel driver for the secondary Wi-Fi interface to blacklist on reboot (e.g., iwlwifi).
+otbr_disable_wifi_driver: ""

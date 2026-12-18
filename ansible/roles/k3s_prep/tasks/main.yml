@@ -15,7 +15,6 @@
     - xt_set
     - ip_set
     - ip_set_hash_net
-    - tun
 
 - name: Ensure kernel modules persist on reboot
   copy:
@@ -23,7 +22,6 @@
       xt_set
       ip_set
       ip_set_hash_net
-      tun
     dest: /etc/modules-load.d/k3s.conf
     mode: '0644'
 
@@ -35,18 +33,3 @@
     value: ignore
     no_extra_spaces: true
   notify: Restart Logind
-
-- name: Configure IPv6 sysctls for OpenThread Border Router (OTBR)
-  ansible.posix.sysctl:
-    name: "{{ item.name }}"
-    value: "{{ item.value }}"
-    sysctl_file: /etc/sysctl.d/99-otbr-ipv6.conf
-    sysctl_set: true
-    reload: true
-    state: present
-  loop:
-    - { name: net.ipv6.conf.all.forwarding, value: '1' }
-    - { name: net.ipv6.conf.all.accept_ra, value: '2' }
-    - { name: net.ipv6.conf.default.accept_ra, value: '2' }
-    - { name: net.ipv6.conf.all.accept_ra_rt_info_max_plen, value: '64' }
-    - { name: net.ipv6.conf.default.accept_ra_rt_info_max_plen, value: '64' }

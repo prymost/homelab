@@ -1,0 +1,222 @@
+---
+- name: Configure host for OpenThread Border Router (OTBR)
+  when: otbr_enabled | bool
+  block:
+    - name: Verify otbr_backbone_iface is defined
+      assert:
+        that:
+          - otbr_backbone_iface | length > 0
+        fail_msg: "otbr_backbone_iface must be set for the k3s_master host in inventory/hosts.yml"
+
+    - name: Load tun kernel module for OTBR
+      modprobe:
+        name: tun
+        state: present
+
+    - name: Persist tun kernel module across reboots
+      copy:
+        content: |
+          tun
+        dest: /etc/modules-load.d/otbr.conf
+        mode: '0644'
+
+    - name: Configure dhcpcd global Wi-Fi exclusion
+      blockinfile:
+        path: /etc/dhcpcd.conf
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - otbr_prep global"
+        insertbefore: BOF
+        create: false
+        state: "{{ 'present' if (otbr_disable_wifi_iface | length > 0) else 'absent' }}"
+        block: |
+          denyinterfaces {{ otbr_disable_wifi_iface }}
+      notify:
+        - Reload dhcpcd
+        - Reload OTBR sysctl
+
+    - name: Configure dhcpcd OTBR backbone interface
+      blockinfile:
+        path: /etc/dhcpcd.conf
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - otbr_prep"
+        create: false
+        block: |
+          interface {{ otbr_backbone_iface }}
+            noipv6rs
+      notify:
+        - Reload dhcpcd
+        - Reload OTBR sysctl
+
+    - name: Disable secondary Wi-Fi driver across reboots
+      copy:
+        content: |
+          # Managed by Ansible (otbr_prep) — disable secondary Wi-Fi on OTBR host
+          blacklist {{ otbr_disable_wifi_driver }}
+          install {{ otbr_disable_wifi_driver }} /bin/true
+        dest: /etc/modprobe.d/otbr-disable-wifi.conf
+        mode: '0644'
+      when:
+        - otbr_disable_wifi_iface | length > 0
+        - otbr_disable_wifi_driver | length > 0
+
+    - name: Check if secondary Wi-Fi interface exists
+      stat:
+        path: "/sys/class/net/{{ otbr_disable_wifi_iface }}"
+      register: otbr_wifi_iface_stat
+      when: otbr_disable_wifi_iface | length > 0
+
+    - name: Check for wpa_supplicant pidfile on secondary Wi-Fi
+      stat:
+        path: "/run/wpa_supplicant.{{ otbr_disable_wifi_iface }}.pid"
+      register: otbr_wpa_pid_stat
+      when:
+        - otbr_disable_wifi_iface | length > 0
+        - otbr_wifi_iface_stat.stat.exists | default(false)
+
+    - name: Stop wpa_supplicant process for secondary Wi-Fi cleanly
+      shell: |
+        set -eu
+        pidfile="/run/wpa_supplicant.{{ otbr_disable_wifi_iface }}.pid"
+        pid="$(cat "$pidfile")"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+          comm="$(cat "/proc/$pid/comm" 2>/dev/null || true)"
+          if [ "$comm" = "wpa_supplicant" ]; then
+            kill -TERM "$pid"
+            exit 0
+          fi
+        fi
+        rm -f "$pidfile"
+      when:
+        - otbr_disable_wifi_iface | length > 0
+        - otbr_wifi_iface_stat.stat.exists | default(false)
+        - otbr_wpa_pid_stat.stat.exists | default(false)
+
+    - name: Check live secondary Wi-Fi interface state
+      shell: |
+        set -eu
+        iface="{{ otbr_disable_wifi_iface }}"
+        state="$(cat "/sys/class/net/$iface/operstate" 2>/dev/null || echo down)"
+        fwd="$(cat "/proc/sys/net/ipv6/conf/$iface/forwarding" 2>/dev/null || echo 0)"
+        ra="$(cat "/proc/sys/net/ipv6/conf/$iface/accept_ra" 2>/dev/null || echo 0)"
+        addrs="$(/usr/sbin/ip -o addr show dev "$iface" 2>/dev/null || true)"
+        if [ "$state" != "down" ] || [ "$fwd" != "0" ] || [ "$ra" != "0" ] || [ -n "$addrs" ]; then
+          echo "needs_lockdown"
+        else
+          echo "clean"
+        fi
+      register: otbr_wifi_live_state
+      changed_when: false
+      check_mode: false
+      when:
+        - otbr_disable_wifi_iface | length > 0
+        - otbr_wifi_iface_stat.stat.exists | default(false)
+
+    - name: Lock down and bring down secondary Wi-Fi interface live
+      shell: |
+        set -eu
+        iface="{{ otbr_disable_wifi_iface }}"
+        /usr/sbin/sysctl -w "net.ipv6.conf.${iface}.forwarding=0" "net.ipv6.conf.${iface}.accept_ra=0"
+        /usr/sbin/ip addr flush dev "$iface"
+        /usr/sbin/ip link set dev "$iface" down
+      when:
+        - otbr_disable_wifi_iface | length > 0
+        - otbr_wifi_iface_stat.stat.exists | default(false)
+        - (otbr_wifi_live_state.stdout | default('')) == 'needs_lockdown'
+
+    - name: Install udev rule for OTBR backbone IPv6 RA/RIO sysctls
+      copy:
+        content: |
+          # Managed by Ansible (otbr_prep) — apply OTBR IPv6 RA/RIO sysctls on USB NIC add/rename
+          ACTION=="add|move", SUBSYSTEM=="net", KERNEL=="{{ otbr_backbone_iface }}", RUN+="/usr/sbin/sysctl -w net.ipv6.conf.%k.accept_ra=2 net.ipv6.conf.%k.accept_ra_rt_info_max_plen=64"
+        dest: /etc/udev/rules.d/99-otbr-ipv6.rules
+        mode: '0644'
+      notify: Reload udev rules
+
+    - name: Configure atomic interface-scoped IPv6 sysctls for OTBR
+      copy:
+        content: |
+          # Managed by Ansible (otbr_prep) — OpenThread Border Router IPv6 host config.
+          # Keep default/all RA acceptance disabled (protects K3s veth* interfaces),
+          # enable RA/RIO strictly on the wired backbone NIC BEFORE enabling forwarding,
+          # and keep secondary Wi-Fi locked down after all.forwarding = 1.
+          net.ipv6.conf.default.accept_ra = 0
+          net.ipv6.conf.default.accept_ra_rt_info_max_plen = 0
+          net.ipv6.conf.all.accept_ra = 0
+          net.ipv6.conf.all.accept_ra_rt_info_max_plen = 0
+          -net.ipv6.conf.{{ otbr_backbone_iface }}.accept_ra = 2
+          -net.ipv6.conf.{{ otbr_backbone_iface }}.accept_ra_rt_info_max_plen = 64
+          net.ipv6.conf.all.forwarding = 1
+          {% if otbr_disable_wifi_iface | length > 0 -%}
+          -net.ipv6.conf.{{ otbr_disable_wifi_iface }}.accept_ra = 0
+          -net.ipv6.conf.{{ otbr_disable_wifi_iface }}.accept_ra_rt_info_max_plen = 0
+          -net.ipv6.conf.{{ otbr_disable_wifi_iface }}.forwarding = 0
+          {% endif -%}
+        dest: /etc/sysctl.d/99-otbr-ipv6.conf
+        mode: '0644'
+      notify: Reload OTBR sysctl
+
+- name: Roll back OTBR host configuration when disabled
+  when: not (otbr_enabled | bool)
+  block:
+    - name: Remove OTBR sysctl, module, and Wi-Fi blacklist drop-ins
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/sysctl.d/99-otbr-ipv6.conf
+        - /etc/modules-load.d/otbr.conf
+        - /etc/modprobe.d/otbr-disable-wifi.conf
+
+    - name: Remove OTBR udev rule
+      file:
+        path: /etc/udev/rules.d/99-otbr-ipv6.rules
+        state: absent
+      notify: Reload udev rules
+
+    - name: Remove otbr_prep blocks from dhcpcd.conf
+      blockinfile:
+        path: /etc/dhcpcd.conf
+        marker: "{{ item }}"
+        state: absent
+      loop:
+        - "# {mark} ANSIBLE MANAGED BLOCK - otbr_prep global"
+        - "# {mark} ANSIBLE MANAGED BLOCK - otbr_prep"
+      notify: Reload dhcpcd
+
+    - name: Check live IPv6 forwarding state for rollback
+      shell: |
+        set -eu
+        fwd="$(cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null || echo 0)"
+        all_ra="$(cat /proc/sys/net/ipv6/conf/all/accept_ra 2>/dev/null || echo 1)"
+        def_ra="$(cat /proc/sys/net/ipv6/conf/default/accept_ra 2>/dev/null || echo 1)"
+        def_rio="$(cat /proc/sys/net/ipv6/conf/default/accept_ra_rt_info_max_plen 2>/dev/null || echo 0)"
+        if [ "$fwd" != "0" ] || [ "$all_ra" != "1" ] || [ "$def_ra" != "1" ] || [ "$def_rio" != "0" ]; then
+          echo "needs_reset"
+          exit 0
+        fi
+        iface="{{ otbr_backbone_iface }}"
+        if [ -n "$iface" ] && [ -d "/sys/class/net/$iface" ]; then
+          bb_ra="$(cat "/proc/sys/net/ipv6/conf/$iface/accept_ra" 2>/dev/null || echo 0)"
+          bb_rio="$(cat "/proc/sys/net/ipv6/conf/$iface/accept_ra_rt_info_max_plen" 2>/dev/null || echo 0)"
+          if [ "$bb_ra" != "0" ] || [ "$bb_rio" != "0" ]; then
+            echo "needs_reset"
+            exit 0
+          fi
+        fi
+        echo "clean"
+      register: otbr_rollback_sysctl_state
+      changed_when: false
+      check_mode: false
+
+    - name: Restore non-router IPv6 sysctl defaults live
+      shell: |
+        set -eu
+        /usr/sbin/sysctl -w \
+          net.ipv6.conf.all.forwarding=0 \
+          net.ipv6.conf.all.accept_ra=1 \
+          net.ipv6.conf.default.accept_ra=1 \
+          net.ipv6.conf.default.accept_ra_rt_info_max_plen=0
+        if [ -n "{{ otbr_backbone_iface }}" ]; then
+          /usr/sbin/sysctl -e -w \
+            "net.ipv6.conf.{{ otbr_backbone_iface }}.accept_ra=0" \
+            "net.ipv6.conf.{{ otbr_backbone_iface }}.accept_ra_rt_info_max_plen=0"
+        fi
+      when: (otbr_rollback_sysctl_state.stdout | default('')) == 'needs_reset'

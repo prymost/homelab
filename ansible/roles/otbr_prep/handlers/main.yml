@@ -1,0 +1,9 @@
+---
+- name: Reload dhcpcd
+  command: /usr/sbin/dhcpcd -n
+
+- name: Reload OTBR sysctl
+  command: /usr/sbin/sysctl -e -p /etc/sysctl.d/99-otbr-ipv6.conf
+
+- name: Reload udev rules
+  command: /usr/bin/udevadm control --reload-rules

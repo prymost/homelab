@@ -13,6 +13,13 @@
   roles:
     - k3s_prep
 
+- name: Prepare OTBR host (homelab1)
+  hosts: k3s_master
+  become: true
+  tags: [otbr_prep]
+  roles:
+    - otbr_prep
+
 - name: Install K3s Cluster
   hosts: k3s_cluster
   become: true

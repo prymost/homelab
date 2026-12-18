@@ -2,7 +2,7 @@ I will record changes to this file just so i don't need to look at commit histor
 
 # Changelog
 2026-12-18:
-- Updated Ansible `k3s_prep` role to load/persist the `tun` kernel module and configure IPv6 forwarding/RA sysctls (`/etc/sysctl.d/99-otbr-ipv6.conf`) in preparation for OpenThread Border Router (`otbr-agent`), and added play-level tags to `ansible/homelab.yml`.
+- Moved OTBR host preparation into a dedicated `otbr_prep` Ansible role scoped strictly to `k3s_master` (`homelab1`) with `tun` persistence, atomic interface-scoped IPv6 RA/RIO sysctls (`udev` + `dhcpcd` `noipv6rs`), secondary Wi-Fi (`wlp7s0`) disablement, `otbr_enabled` declarative rollback, and play-level tags in `ansible/homelab.yml`.
 
 2026-12-16:
 - Deployed CSA-certified `matterjs-server` (`Deployment/matter-server`) in namespace `home-assistant` pinned to `homelab1` (`hostNetwork: true`) with NFS storage (`matter-server-data`) for Matter-over-Wi-Fi support. Allowed `home-assistant` egress to `192.168.50.119:5580` and added readiness, storage, and in-pod egress checks to `scripts/verify-cluster.sh`.
