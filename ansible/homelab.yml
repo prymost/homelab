@@ -2,18 +2,21 @@
 - name: Apply common configuration to all hosts
   hosts: all
   become: true
+  tags: [common]
   roles:
     - common
 
 - name: Prepare K3s nodes
   hosts: k3s_cluster
   become: true
+  tags: [k3s_prep]
   roles:
     - k3s_prep
 
 - name: Install K3s Cluster
   hosts: k3s_cluster
   become: true
+  tags: [k3s]
   roles:
     - k3s
   # We use serial: 1 to ensure the master finishes before agents start
@@ -23,5 +26,6 @@
 - name: Configure the Kiosk PC
   hosts: kiosk
   become: true
+  tags: [kiosk]
   roles:
     - kiosk
