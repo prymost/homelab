@@ -69,7 +69,7 @@ spec:
               mountPath: /opt/data
       containers:
         - name: hermes-agent
-          image: nousresearch/hermes-agent:stable@sha256:31757ca295c4f050a47c2712bf9f2dcb5bc5d0ce3478c9709aa730d81388638b
+          image: nousresearch/hermes-agent:stable@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
           command:
             - "/bin/sh"
             - "-c"
