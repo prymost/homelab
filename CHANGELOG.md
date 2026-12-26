@@ -1,19 +1,8 @@
 I will record changes to this file just so i don't need to look at commit history every time
 
 # Changelog
-2026-12-18:
-- Moved OTBR host preparation into a dedicated `otbr_prep` Ansible role scoped strictly to `k3s_master` (`homelab1`) with `tun` persistence, atomic interface-scoped IPv6 RA/RIO sysctls (`udev` + `dhcpcd` `noipv6rs`), secondary Wi-Fi (`wlp7s0`) disablement, `otbr_enabled` declarative rollback, and play-level tags in `ansible/homelab.yml`.
-
-2026-12-16:
-- Deployed CSA-certified `matterjs-server` (`Deployment/matter-server`) in namespace `home-assistant` pinned to `homelab1` (`hostNetwork: true`) with NFS storage (`matter-server-data`) for Matter-over-Wi-Fi support. Allowed `home-assistant` egress to `192.168.50.119:5580` and added readiness, storage, and in-pod egress checks to `scripts/verify-cluster.sh`.
-
-2026-12-05:
-- Added a kiosk network watchdog (systemd timer) that restarts NetworkManager after 5 minutes offline and reboots with exponential backoff (15m to 4h cap) so WiFi drops self-heal safely.
-- Enabled Tier 1 Hermes Agent workload remediation via namespace-scoped `RoleBinding`s (`home-assistant`, `minecraft`, `monitoring`, `nfs-provisioner` for pod restarts; `trivy` for pods and scan jobs) guarded by a `ValidatingAdmissionPolicy` enforcing controller ownership, opt-out labels, and graceful deletion while keeping system and Flux namespaces strictly read-only.
-
-2026-12-01:
-- Removed the obsolete HACS init container from Home Assistant; HA 2026.11 replaced HACS with the native Marketplace integration.
-- Enabled automations loading in Home Assistant config. Needs a pod restart after merge.
+2026-12-25:
+- Pinned the Minecraft server Helm value to release 26.4.1 (was `LATEST`, which only took effect on pod restart) so client and server versions only change deliberately.
 
 2026-11-14:
 - Pre-approved safe scripting command patterns in Hermes Agent config to reduce approval prompts while excluding destructive git and parser bypass rules.
@@ -125,7 +114,7 @@ I will record changes to this file just so i don't need to look at commit histor
 2025-10-30:
 - Added network policies for Trivy Operator
 2025-10-27:
-- Attempting to add network policies for Mealie. Can't test those in a devcontainer as networking is different there
+- Attempting to add network policies to Mealie. Can't test those in a devcontainer as networking is different there
 2025-10-24:
 - Configured Alertmanager to send alerts via email
 - Added alerting rules in the monitoring stack
