@@ -1,9 +1,6 @@
 I will record changes to this file just so i don't need to look at commit history every time
 
 # Changelog
-2026-12-25:
-- Pinned the Minecraft server Helm value to release 26.4.1 (was `LATEST`, which only took effect on pod restart) so client and server versions only change deliberately.
-
 2026-12-18:
 - Moved OTBR host preparation into a dedicated `otbr_prep` Ansible role scoped strictly to `k3s_master` (`homelab1`) with `tun` persistence, atomic interface-scoped IPv6 RA/RIO sysctls (`udev` + `dhcpcd` `noipv6rs`), secondary Wi-Fi (`wlp7s0`) disablement, `otbr_enabled` declarative rollback, and play-level tags in `ansible/homelab.yml`.
 
