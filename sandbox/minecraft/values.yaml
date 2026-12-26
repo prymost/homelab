@@ -18,7 +18,7 @@ podSecurityContext:
 minecraftServer:
   eula: "true"
   type: "VANILLA"
-  version: "LATEST"
+  version: "26.4.1"
   memory: "6G"
   difficulty: "easy"
   gameMode: survival
