@@ -310,10 +310,6 @@ views:
                     width: 100% !important;
                   }
           - type: tile
-            entity: sensor.benny_weight
-            icon: mdi:cat
-            name: Benny
-          - type: tile
             entity: sensor.rowland_weight
             icon: mdi:cat
             name: Rowland
@@ -347,6 +343,14 @@ views:
       - type: custom:power-flow-card-plus
         view_layout:
           grid-area: none
+        card_mod:
+          style: |
+            :host {
+              --power-panel-extend: 380px;
+            }
+            ha-card {
+              height: 380px !important;
+            }
         entities:
           solar:
             entity: sensor.envoy_202403004899_current_power_production
