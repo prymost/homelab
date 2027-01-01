@@ -44,7 +44,8 @@ data:
       aliases:
         # Model IDs verified against https://opencode.ai/zen/go/v1/models (2026-10-25)
         quick: "opencode-go/claude-haiku-5-5"
-        research: "opencode-go/glm-5.3"
+        research: "opencode-go/kimi-k3.2-flash"
+        bulk: "opencode-go/glm-5.3"
         deep: "opencode-go/deepseek-v4.1-flash"
 
     platform_toolsets:
