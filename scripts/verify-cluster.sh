@@ -152,6 +152,12 @@ wait_for_flux_sync() {
       if ! kubectl rollout status deployment -n home-assistant matter-server --timeout=120s; then
         log_fail "Matter Server deployment rollout failed or timed out!"
       fi
+      if ! kubectl rollout status daemonset -n kube-system generic-device-plugin --timeout=120s; then
+        log_fail "generic-device-plugin DaemonSet rollout failed or timed out!"
+      fi
+      if ! kubectl rollout status deployment -n home-assistant otbr-agent --timeout=120s; then
+        log_fail "OTBR Agent deployment rollout failed or timed out!"
+      fi
       if ! kubectl rollout status deployment -n hermes-agent hermes-agent --timeout=120s; then
         log_fail "Hermes Agent deployment rollout failed or timed out!"
       fi
@@ -705,10 +711,145 @@ with urllib.request.urlopen(f"http://{ip}:5580/health", timeout=5) as resp:
 }
 
 # ------------------------------------------------------------------------------
-# Test 10: Cluster-Wide Pod Health Scan
+# Test 10: OpenThread Border Router (OTBR), Device Plugin & Egress
+# ------------------------------------------------------------------------------
+check_otbr_agent() {
+  log_header "10. OpenThread Border Router (OTBR), Device Plugin & Egress"
+
+  local gdp_ready gdp_desired gdp_updated
+  gdp_ready="$(kubectl get daemonset -n kube-system generic-device-plugin -o jsonpath='{.status.numberReady}' 2>/dev/null || echo "0")"
+  gdp_desired="$(kubectl get daemonset -n kube-system generic-device-plugin -o jsonpath='{.status.desiredNumberScheduled}' 2>/dev/null || echo "0")"
+  gdp_updated="$(kubectl get daemonset -n kube-system generic-device-plugin -o jsonpath='{.status.updatedNumberScheduled}' 2>/dev/null || echo "0")"
+  gdp_ready="${gdp_ready:-0}"
+  gdp_desired="${gdp_desired:-0}"
+  gdp_updated="${gdp_updated:-0}"
+
+  if [[ "$gdp_ready" -eq 1 && "$gdp_desired" -eq 1 && "$gdp_updated" -eq 1 ]]; then
+    log_pass "generic-device-plugin DaemonSet is 1/1 Running, Updated, and Ready"
+  else
+    log_fail "generic-device-plugin DaemonSet anomaly (ready: ${gdp_ready}, desired: ${gdp_desired}, updated: ${gdp_updated})"
+  fi
+
+  local gdp_node
+  gdp_node="$(kubectl get pods -n kube-system -l app.kubernetes.io/name=generic-device-plugin --field-selector=status.phase=Running -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || echo "")"
+  if [[ -z "$gdp_node" ]]; then
+    log_fail "generic-device-plugin node could not be discovered"
+  else
+    local alloc_err
+    if alloc_err="$(python3 -c '
+import json, subprocess, sys
+node = sys.argv[1]
+res = subprocess.run(["kubectl", "get", "node", node, "-o", "json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+if res.returncode != 0:
+    print(res.stderr.strip() or "kubectl get node failed")
+    sys.exit(1)
+alloc = json.loads(res.stdout).get("status", {}).get("allocatable", {})
+bad = []
+for r in ("devic.es/zbt2", "devic.es/tun"):
+    if r not in alloc:
+        bad.append(f"{r}=<absent>")
+    elif int(alloc[r]) < 1:
+        bad.append(f"{r}={alloc[r]}")
+if bad:
+    print("unhealthy allocatable resources: " + ", ".join(bad))
+    sys.exit(1)
+' "$gdp_node" 2>&1)"; then
+      log_pass "Node \"${gdp_node}\" advertises allocatable devic.es/zbt2 and devic.es/tun"
+    else
+      log_fail "Node \"${gdp_node}\" extended device resources check failed: ${alloc_err}"
+    fi
+  fi
+
+  local otbr_ready otbr_replicas otbr_updated
+  otbr_ready="$(kubectl get deployment -n home-assistant otbr-agent -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")"
+  otbr_replicas="$(kubectl get deployment -n home-assistant otbr-agent -o jsonpath='{.status.replicas}' 2>/dev/null || echo "0")"
+  otbr_updated="$(kubectl get deployment -n home-assistant otbr-agent -o jsonpath='{.status.updatedReplicas}' 2>/dev/null || echo "0")"
+  otbr_ready="${otbr_ready:-0}"
+  otbr_replicas="${otbr_replicas:-0}"
+  otbr_updated="${otbr_updated:-0}"
+
+  if [[ "$otbr_ready" -eq 1 && "$otbr_replicas" -eq 1 && "$otbr_updated" -eq 1 ]]; then
+    log_pass "OTBR Agent deployment is 1/1 Running, Updated, and Ready"
+  else
+    log_fail "OTBR Agent deployment anomaly (ready: ${otbr_ready}, total: ${otbr_replicas}, updated: ${otbr_updated})"
+  fi
+
+  local otbr_pvc
+  otbr_pvc="$(kubectl get pvc -n home-assistant otbr-data -o jsonpath='{.status.phase}' 2>/dev/null || echo "Missing")"
+  otbr_pvc="${otbr_pvc:-Missing}"
+  if [[ "$otbr_pvc" == "Bound" ]]; then
+    log_pass "OTBR Agent PVC 'otbr-data' is Bound"
+  else
+    log_fail "OTBR Agent PVC 'otbr-data' status is: ${otbr_pvc}"
+  fi
+
+  local otbr_host_ip
+  otbr_host_ip="$(kubectl get pods -n home-assistant -l app=otbr-agent --field-selector=status.phase=Running -o jsonpath='{.items[0].status.hostIP}' 2>/dev/null || echo "")"
+  if [[ -z "$otbr_host_ip" ]]; then
+    log_fail "OTBR Agent pod hostIP could not be discovered"
+    return
+  fi
+
+  local host_err
+  if host_err="$(python3 -c '
+import urllib.request, sys
+ip = sys.argv[1]
+req = urllib.request.Request(f"http://{ip}:8081/node/state", headers={"User-Agent": "HomelabVerification/1.0"})
+try:
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        if resp.status == 200:
+            sys.exit(0)
+        print(f"HTTP {resp.status}")
+        sys.exit(1)
+except Exception as exc:
+    print(f"{type(exc).__name__}: {exc}")
+    sys.exit(1)
+' "$otbr_host_ip" 2>&1)"; then
+    log_pass "OTBR Agent HTTP 200 OK on host endpoint port 8081 (/node/state)"
+  else
+    log_fail "OTBR Agent HTTP /node/state probe failed on host endpoint port 8081: ${host_err}"
+  fi
+
+  local exec_err
+  if exec_err="$(kubectl exec -n home-assistant deploy/home-assistant -- python3 -c '
+import urllib.request, sys
+ip = sys.argv[1]
+with urllib.request.urlopen(f"http://{ip}:8081/node/state", timeout=5) as resp:
+    if resp.status == 200:
+        sys.exit(0)
+    print(f"HTTP {resp.status}")
+    sys.exit(1)
+' "$otbr_host_ip" 2>&1)"; then
+    log_pass "Home Assistant pod egress to OTBR Agent /node/state returned HTTP 200"
+  else
+    log_fail "Home Assistant pod egress to OTBR Agent /node/state failed: ${exec_err}"
+  fi
+
+  local web_err
+  if web_err="$(python3 -c '
+import socket, sys
+ip = sys.argv[1]
+try:
+    with socket.create_connection((ip, 8080), timeout=3):
+        print("port 8080 unexpectedly accepted TCP connection")
+        sys.exit(1)
+except ConnectionRefusedError:
+    sys.exit(0)
+except Exception as exc:
+    print(f"unexpected error probing port 8080: {type(exc).__name__}: {exc}")
+    sys.exit(1)
+' "$otbr_host_ip" 2>&1)"; then
+    log_pass "OTBR web UI port 8080 is closed on host endpoint (OTBR_WEB disabled)"
+  else
+    log_fail "OTBR web UI port 8080 closed check failed: ${web_err}"
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# Test 11: Cluster-Wide Pod Health Scan
 # ------------------------------------------------------------------------------
 check_pod_anomalies() {
-  log_header "10. Cluster-Wide Pod Health & Anomaly Scan"
+  log_header "11. Cluster-Wide Pod Health & Anomaly Scan"
 
   local unhealthy_pods
   unhealthy_pods="$(python3 -c '
@@ -773,6 +914,7 @@ main() {
   check_monitoring_robusta
   check_hermes_agent
   check_matter_server
+  check_otbr_agent
   check_pod_anomalies
 
   log_header "VERIFICATION SUMMARY"

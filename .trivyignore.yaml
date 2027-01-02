@@ -41,3 +41,43 @@ misconfigurations:
     paths:
       - "sandbox/matter-server/deployment.yaml"
     statement: "Matter Server requires hostNetwork: true on homelab1 for mDNS (ff02::fb) and IPv6 link-local Matter device discovery"
+
+  - id: AVD-KSV-0009
+    paths:
+      - "sandbox/otbr-agent/deployment.yaml"
+    statement: "OTBR Agent requires hostNetwork: true on homelab1 for wpan0, native OpenThread mDNS, IPv6 backbone routing, and REST API access"
+
+  - id: KSV-0009
+    paths:
+      - "sandbox/otbr-agent/deployment.yaml"
+    statement: "OTBR Agent requires hostNetwork: true on homelab1 for wpan0, native OpenThread mDNS, IPv6 backbone routing, and REST API access"
+
+  - id: AVD-KSV-0014
+    paths:
+      - "sandbox/otbr-agent/deployment.yaml"
+    statement: "hass-otbr-docker s6-overlay writes runtime state under /usr/sbin, /etc/s6-overlay, and /var/lib/thread symlink requiring writable rootfs"
+
+  - id: KSV-0014
+    paths:
+      - "sandbox/otbr-agent/deployment.yaml"
+    statement: "hass-otbr-docker s6-overlay writes runtime state under /usr/sbin, /etc/s6-overlay, and /var/lib/thread symlink requiring writable rootfs"
+
+  - id: AVD-KSV-0119
+    paths:
+      - "sandbox/otbr-agent/deployment.yaml"
+    statement: "OTBR Agent requires NET_RAW capability for ICMPv6 Neighbor Discovery/Router Advertisements and raw sockets on wpan0/backbone"
+
+  - id: KSV-0119
+    paths:
+      - "sandbox/otbr-agent/deployment.yaml"
+    statement: "OTBR Agent requires NET_RAW capability for ICMPv6 Neighbor Discovery/Router Advertisements and raw sockets on wpan0/backbone"
+
+  - id: AVD-KSV-0121
+    paths:
+      - "clusters/homelab/kube-system/generic-device-plugin.yaml"
+    statement: "generic-device-plugin requires read-only /dev hostPath on homelab1 to resolve /dev/serial/by-id/... -> ../../ttyACM0 symlink and expose /dev/net/tun without privileged: true"
+
+  - id: KSV-0121
+    paths:
+      - "clusters/homelab/kube-system/generic-device-plugin.yaml"
+    statement: "generic-device-plugin requires read-only /dev hostPath on homelab1 to resolve /dev/serial/by-id/... -> ../../ttyACM0 symlink and expose /dev/net/tun without privileged: true"

@@ -8,4 +8,5 @@ resources:
   - minecraft
   - monitoring
   - nfs-provisioner
+  - otbr-agent
   - trivy

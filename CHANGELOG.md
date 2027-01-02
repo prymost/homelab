@@ -1,6 +1,10 @@
 I will record changes to this file just so i don't need to look at commit history every time
 
 # Changelog
+2027-01-02:
+- Deployed `generic-device-plugin` (`DaemonSet` in `kube-system`) pinned to `homelab1` to expose ZBT-2 (`/dev/ttyZBT2`) and `/dev/net/tun` without `privileged: true`, paired with a default-deny `NetworkPolicy`.
+- Deployed `ownbee/hass-otbr-docker:v0.5.0` (`Deployment/otbr-agent` in `home-assistant`) on `homelab1` (`hostNetwork: true`) with NFS storage (`otbr-data`), `FIREWALL=1`, `NAT64=0`, and REST API on port `8081` (web UI port `8080` closed) for local Matter-over-Thread. Allowed `home-assistant` egress to `192.168.50.119:8081`, added path-scoped Trivy suppressions for `sandbox/otbr-agent/deployment.yaml`, and added device plugin, OTBR readiness, storage, and in-pod egress checks to `scripts/verify-cluster.sh`.
+
 2026-12-18:
 - Moved OTBR host preparation into a dedicated `otbr_prep` Ansible role scoped strictly to `k3s_master` (`homelab1`) with `tun` persistence, atomic interface-scoped IPv6 RA/RIO sysctls (`udev` + `dhcpcd` `noipv6rs`), secondary Wi-Fi (`wlp7s0`) disablement, `otbr_enabled` declarative rollback, and play-level tags in `ansible/homelab.yml`.
 

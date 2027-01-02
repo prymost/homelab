@@ -4,4 +4,6 @@ namespace: kube-system
 generatorOptions:
   disableNameSuffixHash: true
 resources:
+  - generic-device-plugin.yaml
+  - network-policies/
   - traefik-tcp-entrypoint.yaml

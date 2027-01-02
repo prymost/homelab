@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otbr-agent
+  namespace: home-assistant
+  labels:
+    app: otbr-agent
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: otbr-agent
+  template:
+    metadata:
+      labels:
+        app: otbr-agent
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: homelab1
+      hostNetwork: true
+      automountServiceAccountToken: false
+      # UID 0 and writable rootfs required by hass-otbr-docker s6-overlay init and ipset/ip6tables setup
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
+        seccompProfile:
+          type: RuntimeDefault
+        appArmorProfile:
+          type: RuntimeDefault
+      containers:
+        - name: otbr-agent
+          image: ghcr.io/ownbee/hass-otbr-docker:v0.5.0@sha256:2f927f06f803c5dd16f97f8aad752c53d92e2c3b1de90fe4273f278fc6cc8206
+          ports:
+            - containerPort: 8081
+              name: rest
+              protocol: TCP
+          env:
+            - name: DEVICE
+              value: "/dev/ttyZBT2"
+            - name: BACKBONE_IF
+              value: "enx00e04c010982"
+            - name: BAUDRATE
+              value: "460800"
+            - name: FLOW_CONTROL
+              value: "1"
+            - name: FIREWALL
+              value: "1"
+            - name: NAT64
+              value: "0"
+            - name: OTBR_REST_PORT
+              value: "8081"
+            - name: AUTOFLASH_FIRMWARE
+              value: "0"
+            - name: OTBR_LOG_LEVEL
+              value: "info"
+          readinessProbe:
+            httpGet:
+              path: /node/state
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /node/state
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+              devic.es/zbt2: "1"
+              devic.es/tun: "1"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+              devic.es/zbt2: "1"
+              devic.es/tun: "1"
+          # UID 0 and writable rootfs required by hass-otbr-docker s6-overlay init and ipset/ip6tables setup
+          securityContext:
+            privileged: false
+            runAsNonRoot: false
+            runAsUser: 0
+            readOnlyRootFilesystem: false
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_ADMIN
+                - NET_RAW
+                - IPC_LOCK
+            seccompProfile:
+              type: RuntimeDefault
+            appArmorProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: otbr-data
+              mountPath: /data
+      volumes:
+        - name: otbr-data
+          persistentVolumeClaim:
+            claimName: otbr-data

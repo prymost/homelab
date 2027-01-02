@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: generic-device-plugin
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: generic-device-plugin
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: generic-device-plugin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: generic-device-plugin
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: homelab1
+      priorityClassName: system-node-critical
+      automountServiceAccountToken: false
+      # UID 0 required to access root-owned /var/lib/kubelet/device-plugins/kubelet.sock
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
+        seccompProfile:
+          type: RuntimeDefault
+        appArmorProfile:
+          type: RuntimeDefault
+      containers:
+        - name: generic-device-plugin
+          image: ghcr.io/squat/generic-device-plugin:0.3.0@sha256:6c3365006b4319e95ee76fd3bf0fab3230262843d4b6643575533b407756c598
+          args:
+            - --listen=127.0.0.1:8080
+            - --device
+            - |
+              name: zbt2
+              groups:
+                - paths:
+                    - path: /dev/serial/by-id/usb-Nabu_Casa_ZBT-2_689DD2C12C0C-if00
+                      mountPath: /dev/ttyZBT2
+                      permissions: rw
+            - --device
+            - |
+              name: tun
+              groups:
+                - paths:
+                    - path: /dev/net/tun
+                      permissions: rw
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "32Mi"
+            limits:
+              cpu: "100m"
+              memory: "64Mi"
+          # UID 0 required to access root-owned /var/lib/kubelet/device-plugins/kubelet.sock
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+            appArmorProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: dev
+              mountPath: /dev
+              readOnly: true
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+            type: Directory
+        - name: dev
+          hostPath:
+            path: /dev
+            type: Directory
